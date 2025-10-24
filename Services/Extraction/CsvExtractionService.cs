@@ -43,16 +43,19 @@ public class CsvExtractionService : IDataExtractionService
             
             foreach (var record in records)
             {
+                // Mapear desde el formato del CSV (inglés o español)
+                IDictionary<string, object> recordDict = record as IDictionary<string, object>;
+                
                 customers.Add(new Customer
                 {
-                    Codigo_Cliente = record.Codigo_Cliente,
-                    Nombre = record.Nombre,
-                    Apellido = record.Apellido,
-                    Email = record.Email,
-                    Telefono = record.Telefono,
-                    Direccion = record.Direccion,
-                    Ciudad = record.Ciudad,
-                    Pais = record.Pais,
+                    Codigo_Cliente = GetValue(recordDict, "Codigo_Cliente", "CustomerID"),
+                    Nombre = GetValue(recordDict, "Nombre", "FirstName"),
+                    Apellido = GetValue(recordDict, "Apellido", "LastName"),
+                    Email = GetValue(recordDict, "Email"),
+                    Telefono = GetValue(recordDict, "Telefono", "Phone"),
+                    Direccion = GetValue(recordDict, "Direccion", "Address", ""),
+                    Ciudad = GetValue(recordDict, "Ciudad", "City", ""),
+                    Pais = GetValue(recordDict, "Pais", "Country", ""),
                     Fecha_Registro = DateTime.Now
                 });
             }
@@ -91,16 +94,19 @@ public class CsvExtractionService : IDataExtractionService
             
             foreach (var record in records)
             {
+                // Mapear desde el formato del CSV (inglés o español)
+                IDictionary<string, object>? recordDict = record as IDictionary<string, object>;
+                
                 products.Add(new Product
                 {
-                    Codigo_Producto = record.Codigo_Producto,
-                    Nombre = record.Nombre,
-                    Descripcion = record.Descripcion,
-                    Categoria = record.Categoria,
-                    Subcategoria = record.Subcategoria,
-                    Precio_Base = decimal.Parse(record.Precio_Base.ToString()),
-                    Unidad_Medida = record.Unidad_Medida,
-                    Stock_Disponible = int.Parse(record.Stock_Disponible.ToString()),
+                    Codigo_Producto = GetValue(recordDict, "Codigo_Producto", "ProductID"),
+                    Nombre = GetValue(recordDict, "Nombre", "ProductName"),
+                    Descripcion = GetValue(recordDict, "Descripcion", "Description", ""),
+                    Categoria = GetValue(recordDict, "Categoria", "Category", ""),
+                    Subcategoria = GetValue(recordDict, "Subcategoria", "Subcategory", ""),
+                    Precio_Base = decimal.TryParse(GetValue(recordDict, "Precio_Base", "Price"), out var precio) ? precio : 0m,
+                    Unidad_Medida = GetValue(recordDict, "Unidad_Medida", "Unit", "UNIDAD"),
+                    Stock_Disponible = int.TryParse(GetValue(recordDict, "Stock_Disponible", "Stock"), out var stock) ? stock : 0,
                     Fecha_Creacion = DateTime.Now,
                     Estado = true
                 });
@@ -165,5 +171,21 @@ public class CsvExtractionService : IDataExtractionService
         }
 
         return await Task.FromResult(sales);
+    }
+
+    // Método helper para obtener valores de columnas con nombres alternativos
+    private string GetValue(IDictionary<string, object>? dict, params string[] keys)
+    {
+        if (dict == null) return string.Empty;
+
+        foreach (var key in keys)
+        {
+            if (dict.ContainsKey(key) && dict[key] != null)
+            {
+                return dict[key].ToString() ?? string.Empty;
+            }
+        }
+
+        return string.Empty;
     }
 }

@@ -1,4 +1,5 @@
 using DataWarehouseETL.Repositories;
+using DataWarehouseETL.Services.Analysis;
 using DataWarehouseETL.Services.Extraction;
 using DataWarehouseETL.Services.Load;
 using DataWarehouseETL.Services.Transform;
@@ -17,6 +18,7 @@ public class ETLWorker : BackgroundService
     private readonly DataTransformationService _transformation;
     private readonly DataLoadService _loadService;
     private readonly DataWarehouseRepository _repository;
+    private readonly SalesAnalysisService _analysisService;
     private readonly int _intervalMinutes;
 
     public ETLWorker(
@@ -27,7 +29,8 @@ public class ETLWorker : BackgroundService
         DatabaseExtractionService dbExtraction,
         DataTransformationService transformation,
         DataLoadService loadService,
-        DataWarehouseRepository repository)
+        DataWarehouseRepository repository,
+        SalesAnalysisService analysisService)
     {
         _logger = logger;
         _configuration = configuration;
@@ -37,6 +40,7 @@ public class ETLWorker : BackgroundService
         _transformation = transformation;
         _loadService = loadService;
         _repository = repository;
+        _analysisService = analysisService;
         
         _intervalMinutes = _configuration.GetValue<int>("ETLSettings:IntervalMinutes", 60);
     }
@@ -50,16 +54,12 @@ public class ETLWorker : BackgroundService
         {
             try
             {
-                _logger.LogInformation("========================================");
                 _logger.LogInformation("Iniciando proceso ETL a las: {Time}", DateTimeOffset.Now);
-                _logger.LogInformation("========================================");
 
                 await ExecuteETLProcessAsync(stoppingToken);
 
-                _logger.LogInformation("========================================");
                 _logger.LogInformation("Proceso ETL completado a las: {Time}", DateTimeOffset.Now);
                 _logger.LogInformation("Próxima ejecución en {Minutes} minutos", _intervalMinutes);
-                _logger.LogInformation("========================================");
 
                 await Task.Delay(TimeSpan.FromMinutes(_intervalMinutes), stoppingToken);
             }
@@ -160,13 +160,84 @@ public class ETLWorker : BackgroundService
 
         _logger.LogInformation("[LOAD] Carga completada: {Total} registros insertados/actualizados", totalLoaded);
 
+        // ==================== ANÁLISIS ====================
+        _logger.LogInformation("");
+        _logger.LogInformation("║         ANÁLISIS DE VENTAS - DATA WAREHOUSE                    ║");
+
+        var report = await _analysisService.GenerateAnalysisReportAsync();
+
+        // Pregunta 1: ¿Cuál es el total de ventas global?
+        _logger.LogInformation("");
+        _logger.LogInformation("📊 TOTAL DE VENTAS GLOBAL:");
+        _logger.LogInformation("   💰 ${Total:N2}", report.TotalVentasGlobal);
+
+        // Pregunta 2: ¿Cuál es el promedio de ventas por transacción?
+        _logger.LogInformation("");
+        _logger.LogInformation("📈 PROMEDIO DE VENTAS POR TRANSACCIÓN:");
+        _logger.LogInformation("   💵 ${Promedio:N2}", report.PromedioVentasPorTransaccion);
+        _logger.LogInformation("   📦 Total de transacciones: {Total}", report.TotalTransacciones);
+
+        // Pregunta 3: ¿Cuántas ventas totales se realizaron en un periodo específico?
+        _logger.LogInformation("");
+        _logger.LogInformation("📅 VENTAS POR PERIODO (Últimos 12 meses):");
+        var periodosOrdenados = report.VentasPorPeriodo
+            .OrderByDescending(p => $"{p.Value.Anio}-{p.Value.Mes:D2}")
+            .Take(12);
+        
+        foreach (var periodo in periodosOrdenados)
+        {
+            var nombreMes = new DateTime(periodo.Value.Anio, periodo.Value.Mes, 1).ToString("MMMM yyyy");
+            _logger.LogInformation("   • {Mes}: {Transacciones} transacciones → ${Total:N2}", 
+                nombreMes, 
+                periodo.Value.NumeroTransacciones, 
+                periodo.Value.TotalVentas);
+        }
+
+        // Pregunta 4: ¿Cuál es el volumen de ventas por país, región o ciudad?
+        _logger.LogInformation("");
+        _logger.LogInformation("🌍 VOLUMEN DE VENTAS POR PAÍS (Top 10):");
+        var topPaises = report.VentasPorPais.OrderByDescending(p => p.Value).Take(10);
+        foreach (var pais in topPaises)
+        {
+            var porcentaje = report.TotalVentasGlobal > 0 
+                ? (pais.Value / report.TotalVentasGlobal) * 100 
+                : 0;
+            _logger.LogInformation("   • {Pais}: ${Total:N2} ({Porcentaje:N2}%)", 
+                pais.Key, 
+                pais.Value, 
+                porcentaje);
+        }
+
+        _logger.LogInformation("");
+        _logger.LogInformation("🏙️  VOLUMEN DE VENTAS POR CIUDAD (Top 10):");
+        var topCiudades = report.VentasPorCiudad.OrderByDescending(c => c.Value).Take(10);
+        foreach (var ciudad in topCiudades)
+        {
+            var porcentaje = report.TotalVentasGlobal > 0 
+                ? (ciudad.Value / report.TotalVentasGlobal) * 100 
+                : 0;
+            _logger.LogInformation("   • {Ciudad}: ${Total:N2} ({Porcentaje:N2}%)", 
+                ciudad.Key, 
+                ciudad.Value, 
+                porcentaje);
+        }
+
+        // Estadísticas adicionales
+        _logger.LogInformation("");
+        _logger.LogInformation("📋 ESTADÍSTICAS GENERALES:");
+        _logger.LogInformation("   👥 Total de clientes: {Total}", report.TotalClientes);
+        _logger.LogInformation("   📦 Total de productos: {Total}", report.TotalProductos);
+        _logger.LogInformation("   🧾 Total de facturas: {Total}", report.TotalTransacciones);
+
         // ==================== RESUMEN ====================
         _logger.LogInformation("");
-        _logger.LogInformation("===== RESUMEN DEL PROCESO ETL =====");
-        _logger.LogInformation("Registros extraídos:    {Extracted}", totalExtracted);
-        _logger.LogInformation("Registros transformados: {Transformed}", totalTransformed);
-        _logger.LogInformation("Registros cargados:      {Loaded}", totalLoaded);
-        _logger.LogInformation("===================================");
+        _logger.LogInformation("╔════════════════════════════════════════════════════════════════╗");
+        _logger.LogInformation("║              RESUMEN DEL PROCESO ETL                           ║");
+        _logger.LogInformation("╚════════════════════════════════════════════════════════════════╝");
+        _logger.LogInformation("   📥 Registros extraídos:    {Extracted,10}", totalExtracted);
+        _logger.LogInformation("   🔄 Registros transformados: {Transformed,10}", totalTransformed);
+        _logger.LogInformation("   💾 Registros cargados:      {Loaded,10}", totalLoaded);
+        _logger.LogInformation("╚════════════════════════════════════════════════════════════════╝");
     }
 
     public override async Task StopAsync(CancellationToken stoppingToken)

@@ -1,5 +1,6 @@
 using DataWarehouseETL;
 using DataWarehouseETL.Repositories;
+using DataWarehouseETL.Services.Analysis;
 using DataWarehouseETL.Services.Extraction;
 using DataWarehouseETL.Services.Load;
 using DataWarehouseETL.Services.Transform;
@@ -21,6 +22,9 @@ var host = Host.CreateDefaultBuilder(args)
         // Registrar repositorio y servicio de carga
         services.AddSingleton<DataWarehouseRepository>();
         services.AddSingleton<DataLoadService>();
+        
+        // Registrar servicio de análisis
+        services.AddSingleton<SalesAnalysisService>();
 
         // Registrar el Worker Service
         services.AddHostedService<ETLWorker>();

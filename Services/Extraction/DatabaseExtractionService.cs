@@ -42,7 +42,21 @@ public class DatabaseExtractionService : IDataExtractionService
 
             // Extraer ventas históricas de años anteriores desde la tabla Sales
             var query = @"
-                select sum(Total_Linea) from sales";
+                SELECT 
+                    s.ID_Venta,
+                    i.Numero_Factura,
+                    c.Codigo_Cliente,
+                    p.Codigo_Producto,
+                    s.Cantidad,
+                    s.Precio_Unitario,
+                    s.Descuento_Linea,
+                    s.Total_Linea,
+                    i.Fecha_Factura
+                FROM Sales s
+                INNER JOIN Invoices i ON s.ID_Factura = i.ID_Factura
+                INNER JOIN Customers c ON i.ID_Cliente = c.ID_Cliente
+                INNER JOIN Products p ON s.ID_Producto = p.ID_Producto
+                WHERE YEAR(i.Fecha_Factura) < YEAR(GETDATE())";
 
             using var command = new SqlCommand(query, connection);
             command.CommandTimeout = 120; // 2 minutos para consultas grandes
@@ -67,7 +81,7 @@ public class DatabaseExtractionService : IDataExtractionService
                     Precio_Unitario = precioUnitario,
                     Descuento_Linea = descuentoLinea,
                     Total_Linea = totalLinea,
-                    Fecha_Venta = reader.GetDateTime(reader.GetOrdinal("Fecha_Venta"))
+                    Fecha_Venta = reader.GetDateTime(reader.GetOrdinal("Fecha_Factura"))
                 });
             }
 
